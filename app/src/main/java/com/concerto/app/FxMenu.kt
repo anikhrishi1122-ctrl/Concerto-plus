@@ -63,7 +63,7 @@ object FxDefs {
     fun remembered(id: String) = last[id]
     fun remember(id: String, p: Map<String, Double>) { last[id] = p }
 
-    val ALL: List<FxDef> = listOf(
+    val ALL: List<FxDef> = MyEffects.list + listOf(
         FxDef("amplify", "Amplify", listOf(FxParam("db", "Amplification", -40.0, 40.0, 3.0, "dB"))) { p ->
             mono { Effects.gain(it, p["db"]!!) }
         },

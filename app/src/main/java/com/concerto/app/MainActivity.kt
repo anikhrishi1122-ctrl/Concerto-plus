@@ -1044,6 +1044,8 @@ class MainActivity : Activity() {
                     grp("Distortion and modulation", ok) {
                         fx("vocoder", ok)
                         fx("tremolo", ok)
+                        fx("tubesat", ok)
+                        fx("deesser", ok)
                     }
                     grp("Special", ok) {
                         fx("invert", ok)
