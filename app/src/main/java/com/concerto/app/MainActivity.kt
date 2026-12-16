@@ -1000,6 +1000,14 @@ class MainActivity : Activity() {
                     }
                     sep()
                     val ok = editable && canFx
+                    grp("Voice tools", ok) {
+                        fx("voicepreset", ok)
+                        fx("lufsnorm", ok)
+                        fx("humremove", ok)
+                        fx("breath", ok)
+                        fx("deesser", ok)
+                        fx("exciter", ok)
+                    }
                     grp("Volume and compression", ok) {
                         fx("amplify", ok)
                         fx("compressor", ok)
@@ -1045,7 +1053,6 @@ class MainActivity : Activity() {
                         fx("vocoder", ok)
                         fx("tremolo", ok)
                         fx("tubesat", ok)
-                        fx("deesser", ok)
                     }
                     grp("Special", ok) {
                         fx("invert", ok)
