@@ -3028,13 +3028,23 @@ class MainActivity : Activity() {
      */
     private fun showAddTrackPopup(phoneAnchor: View? = null) {
         if (homeShown) return
-        val popup = AddTrackPopup(this, { addTrack() }, { addStereoTrack() }, { addLabelTrack() })
+        val popup = AddTrackPopup(this, { addTrack() }, { addStereoTrack() }, { addLabelTrack() }, { openPianoRoll() })
         if (phoneAnchor != null) {
             popup.showAbove(phoneAnchor)
         } else {
             val r = timeline.addButtonRect()
             popup.show(timeline, r.left.toInt(), r.bottom.toInt() + dp(4))
         }
+    }
+
+    /** The MIDI card under Add new: opens the built-in Piano Roll. Send in it puts the notes on a new track as audio. */
+    private fun openPianoRoll() {
+        val pl = PluginHost.list(this).firstOrNull { it.builtin && it.label == "Piano Roll" }
+        if (pl == null) {
+            toast("Piano Roll is switched off. Turn it on in Find plugins > Manage plugins.")
+            return
+        }
+        openPlugin(pl)
     }
 
     private fun restartPlaybackIfPlaying() {

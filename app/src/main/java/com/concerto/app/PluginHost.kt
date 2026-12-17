@@ -46,9 +46,7 @@ object PluginHost {
 
     /** Generators that ship inside Concerto. They answer the same contract as separate plugin apps. */
     private val BUILTIN = listOf(
-        // The Piano Roll is switched off for now. Its code is still in the project (pianoroll/); to bring it back,
-        // add this line again and its <activity> entry in AndroidManifest.xml.
-        // Plugin("Piano Roll", OWN, "$OWN.pianoroll.PluginActivity", "generator", "Piano roll with a built-in synth", true),
+        Plugin("Piano Roll", OWN, "$OWN.pianoroll.PluginActivity", "generator", "Piano roll with a built-in synth", true),
         Plugin("Step Sequencer", OWN, "$OWN.stepseq.PluginActivity", "generator", "Step sequencer with 808 drums and keys", true),
     )
 

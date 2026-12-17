@@ -12,17 +12,21 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 
-/** The three cards under the Add track button: Mono, Stereo and Label, with a line icon each. */
-class AddTrackPopup(private val ctx: Context, onMono: () -> Unit, onStereo: () -> Unit, onLabel: () -> Unit) {
+/** The cards under the Add track button: Mono, Stereo, Label and (when given) MIDI, with a line icon each. */
+class AddTrackPopup(
+    private val ctx: Context, onMono: () -> Unit, onStereo: () -> Unit, onLabel: () -> Unit,
+    onMidi: (() -> Unit)? = null
+) {
     private val d = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * d).toInt()
     private var pop: PopupWindow? = null
 
-    private val cards = listOf(
-        Triple("Mono", 0, onMono),
-        Triple("Stereo", 1, onStereo),
-        Triple("Label", 2, onLabel)
-    )
+    private val cards = buildList<Triple<String, Int, () -> Unit>> {
+        add(Triple("Mono", 0, onMono))
+        add(Triple("Stereo", 1, onStereo))
+        add(Triple("Label", 2, onLabel))
+        if (onMidi != null) add(Triple("MIDI", 3, onMidi))
+    }
 
     private inner class Card(val label: String, val kind: Int, val on: () -> Unit) : View(ctx) {
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -53,6 +57,18 @@ class AddTrackPopup(private val ctx: Context, onMono: () -> Unit, onStereo: () -
                 1 -> {
                     c.drawCircle(cx - r * 0.55f, cy, r, line)
                     c.drawCircle(cx + r * 0.55f, cy, r, line)
+                }
+                3 -> {
+                    // A small piano keyboard: an outlined box with key lines and two black keys
+                    val box = android.graphics.RectF(cx - r * 1.15f, cy - r, cx + r * 1.15f, cy + r)
+                    c.drawRoundRect(box, dp(1).toFloat(), dp(1).toFloat(), line)
+                    for (i in 1..3) {
+                        val kx = box.left + box.width() * i / 4f
+                        c.drawLine(kx, box.top + box.height() * 0.45f, kx, box.bottom, line)
+                    }
+                    c.drawLine(box.left + box.width() * 0.25f, box.top, box.left + box.width() * 0.25f, box.top + box.height() * 0.45f, line)
+                    c.drawLine(box.left + box.width() * 0.5f, box.top, box.left + box.width() * 0.5f, box.top + box.height() * 0.45f, line)
+                    c.drawLine(box.left + box.width() * 0.75f, box.top, box.left + box.width() * 0.75f, box.top + box.height() * 0.45f, line)
                 }
                 else -> {
                     val p = Path()
@@ -121,7 +137,7 @@ class AddTrackPopup(private val ctx: Context, onMono: () -> Unit, onStereo: () -
         for ((i, c) in cards.withIndex()) {
             row.addView(
                 Card(c.first, c.second, c.third),
-                LinearLayout.LayoutParams(dp(80), dp(72)).apply { if (i > 0) marginStart = dp(6) }
+                LinearLayout.LayoutParams(dp(if (cards.size > 3) 70 else 80), dp(72)).apply { if (i > 0) marginStart = dp(6) }
             )
         }
         return row

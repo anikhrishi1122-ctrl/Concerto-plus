@@ -219,6 +219,12 @@ class TimelineView(ctx: Context, private val project: Project) : View(ctx) {
         private set
     private var rangeTrack: Track? = null
     private var rangeAnchor = 0.0
+    /** True while a range is being dragged out on the ruler. The old selection is kept so a plain tap on the ruler can restore it. */
+    private var rulerSelect = false
+    private var prevSelStart = 0.0
+    private var prevSelEnd = 0.0
+    private var prevRangeTrack: Track? = null
+    private var prevSelClip: Clip? = null
     private var lastX = 0f
     private var lastY = 0f
     private var lastFollow = 0.0
@@ -2142,6 +2148,25 @@ class TimelineView(ctx: Context, private val project: Project) : View(ctx) {
             removeCallbacks(rangeScroll)
             if (selEnd - selStart < 0.02) clearRange()
         }
+        if (rulerSelect) {
+            rulerSelect = false
+            if (!hasRange) {
+                // It was only a tap on the ruler: bring back the old selection and move the playhead there.
+                selStart = prevSelStart
+                selEnd = prevSelEnd
+                rangeTrack = prevRangeTrack
+                selClip = prevSelClip
+                moveHead(rangeAnchor)
+            } else if (loopOn) {
+                // With the loop region on, it follows the range that was just selected.
+                setLoop(selStart, selEnd)
+                loopEdited = true
+                onLoopEdited?.invoke()
+            }
+            prevRangeTrack = null
+            prevSelClip = null
+            invalidate()
+        }
         if (wasLoop) {
             loopEdited = true
             onLoopEdited?.invoke()
@@ -2174,6 +2199,24 @@ class TimelineView(ctx: Context, private val project: Project) : View(ctx) {
             dx0 = x - xOf(head)
             scrubbing = true
             parent?.requestDisallowInterceptTouchEvent(true)
+            return
+        }
+        if (y < rulerH && x >= headerW && !panOnly && project.tracks.isNotEmpty()) {
+            // Dragging along the ruler selects a time range on every track. A plain tap still just moves the playhead.
+            prevSelStart = selStart
+            prevSelEnd = selEnd
+            prevRangeTrack = rangeTrack
+            prevSelClip = selClip
+            val t0 = snapT(max(0.0, tOf(x)))
+            setRange(t0, t0, null)
+            rangeAnchor = t0
+            freqY0 = y
+            dx0 = 0f
+            lastX = x
+            rulerSelect = true
+            drag = Drag.RANGE
+            parent?.requestDisallowInterceptTouchEvent(true)
+            post(rangeScroll)
             return
         }
         if (hasRange && !panOnly && x >= headerW && y >= rulerH) {
