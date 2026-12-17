@@ -391,6 +391,7 @@ internal fun MainActivity.writeProject(uri: Uri, name: String, then: (() -> Unit
 }
 
 internal fun MainActivity.exportWav() {
+    M4aExport.pending = false
     if (project.end() <= 0.0) {
         toast("Nothing to export yet.")
         return
@@ -488,6 +489,11 @@ internal fun MainActivity.findPlugins() {
 }
 
 internal fun MainActivity.exportTo(uri: Uri) {
+    if (M4aExport.pending) {
+        M4aExport.pending = false
+        exportM4aTo(uri)
+        return
+    }
     engine.stop()
     val fmt = exportFmt
     showBusy("Exporting 0%")

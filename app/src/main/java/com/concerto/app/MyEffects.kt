@@ -16,7 +16,8 @@ import kotlin.math.tanh
 /**
  * Extra effects added to Concerto for voice work:
  * Tube Saturation, De-esser, Hum Remover, Breath Reducer, Vocal Exciter,
- * Loudness Normalizer (LUFS) and the one tap Podcast Voice Preset.
+ * Loudness Normalizer (LUFS), Auto Leveler, Stereo Width, Chorus, Phaser
+ * and the one tap Podcast Voice Preset.
  */
 object MyEffects {
 
@@ -420,6 +421,153 @@ object MyEffects {
         return outL to outR
     }
 
+
+    // =====================================================================
+    // 8. Auto Leveler
+    // =====================================================================
+
+    /**
+     * Slowly turns the volume up when the voice gets quiet and down when it gets loud, so
+     * every word ends up near the same level. Pauses and noise are not boosted.
+     * Left and right are measured together so the stereo picture does not move.
+     */
+    fun autoLevel(
+        l: FloatArray, r: FloatArray?, targetDb: Double, maxBoostDb: Double, maxCutDb: Double,
+        speed: Int, gateDb: Double
+    ): Pair<FloatArray, FloatArray?> {
+        val n = l.size
+        val outL = FloatArray(n)
+        val outR = if (r != null) FloatArray(n) else null
+        val attMs = when (speed) { 1 -> 250.0; 2 -> 50.0; else -> 120.0 }
+        val relMs = when (speed) { 1 -> 900.0; 2 -> 150.0; else -> 400.0 }
+        val aE = exp(-1.0 / (0.020 * SR))
+        val rE = exp(-1.0 / (0.250 * SR))
+        val aG = exp(-1.0 / (attMs * 0.001 * SR))
+        val rG = exp(-1.0 / (relMs * 0.001 * SR))
+        var env = 1e-9
+        var gDb = 0.0
+        var desired = 0.0
+        for (i in 0 until n) {
+            val xl = l[i].toDouble()
+            val sq = if (r != null) (xl * xl + r[i].toDouble() * r[i]) * 0.5 else xl * xl
+            env = if (sq > env) aE * env + (1.0 - aE) * sq else rE * env + (1.0 - rE) * sq
+            val lvl = 10.0 * log10(max(env, 1e-12))
+            if (lvl > gateDb) desired = (targetDb - lvl).coerceIn(-maxCutDb, maxBoostDb)
+            gDb = if (desired < gDb) aG * gDb + (1.0 - aG) * desired else rG * gDb + (1.0 - rG) * desired
+            val g = dbToLin(gDb)
+            outL[i] = (l[i] * g).toFloat()
+            if (outR != null && r != null) outR[i] = (r[i] * g).toFloat()
+        }
+        // safety: a loud word right after a boosted quiet one must not clip
+        val ceil = dbToLin(-1.0)
+        if (peakOf(outL) > ceil || (outR != null && peakOf(outR) > ceil)) {
+            return Dsp.limit(outL, -1.0, 5.0, 100.0, 0.0) to outR?.let { Dsp.limit(it, -1.0, 5.0, 100.0, 0.0) }
+        }
+        return outL to outR
+    }
+
+    // =====================================================================
+    // 9. Stereo Width
+    // =====================================================================
+
+    /**
+     * Makes a stereo sound wider or narrower (Mid/Side). 100% is unchanged, 0% is mono,
+     * above 100% is wider. "Keep bass centered" keeps low sounds in the middle.
+     * A mono clip has nothing to widen, so it is returned unchanged.
+     */
+    fun stereoWidth(
+        l: FloatArray, r: FloatArray?, widthPct: Double, bassHz: Double
+    ): Pair<FloatArray, FloatArray?> {
+        if (r == null) return l to r
+        val w = widthPct / 100.0
+        val n = l.size
+        val side = FloatArray(n) { (l[it] - r[it]) * 0.5f }
+        val sideOut = if (bassHz >= 20.0) Dsp.highPass(side, bassHz, 1) else side
+        val outL = FloatArray(n)
+        val outR = FloatArray(n)
+        for (i in 0 until n) {
+            val m = (l[i] + r[i]) * 0.5f
+            val s2 = (sideOut[i] * w).toFloat()
+            outL[i] = m + s2
+            outR[i] = m - s2
+        }
+        return outL to outR
+    }
+
+    // =====================================================================
+    // 10. Chorus
+    // =====================================================================
+
+    /** Chorus: two slightly moving delayed copies mixed with the original. */
+    fun chorus(src: FloatArray, rateHz: Double, depthMs: Double, mixPct: Double, phase0: Double): FloatArray {
+        val n = src.size
+        val size = (0.06 * SR).toInt() + 8
+        val buf = FloatArray(size)
+        val m = (mixPct / 100.0).coerceIn(0.0, 1.0)
+        val baseMs = 15.0
+        val out = FloatArray(n)
+        var w = 0
+        for (i in 0 until n) {
+            buf[w] = src[i]
+            var wet = 0.0
+            for (v in 0..1) {
+                val lfo = sin(2.0 * PI * (rateHz * i / SR + phase0 + v * 0.5))
+                val d = (baseMs + depthMs * lfo) * 0.001 * SR
+                val pos = w - d
+                var p0 = Math.floor(pos).toInt()
+                val fr = pos - p0
+                p0 = ((p0 % size) + size) % size
+                val p1 = (p0 + 1) % size
+                wet += buf[p0] * (1.0 - fr) + buf[p1] * fr
+            }
+            wet *= 0.5
+            out[i] = (src[i] * (1.0 - m) + wet * m).toFloat()
+            w = (w + 1) % size
+        }
+        return out
+    }
+
+    // =====================================================================
+    // 11. Phaser
+    // =====================================================================
+
+    /** Phaser: a chain of all-pass filters whose frequency sweeps up and down. */
+    fun phaser(
+        src: FloatArray, rateHz: Double, depthPct: Double, stagesIdx: Int,
+        feedbackPct: Double, mixPct: Double, phase0: Double
+    ): FloatArray {
+        val n = src.size
+        val stages = when (stagesIdx) { 1 -> 6; 2 -> 8; else -> 4 }
+        val x1 = DoubleArray(stages)
+        val y1 = DoubleArray(stages)
+        val depth = (depthPct / 100.0).coerceIn(0.0, 1.0)
+        val fb = (feedbackPct / 100.0).coerceIn(0.0, 0.9)
+        val m = (mixPct / 100.0).coerceIn(0.0, 1.0)
+        val lo = 300.0
+        val hi = min(3500.0, SR * 0.4)
+        val mid = sqrt(lo * hi)
+        val span = kotlin.math.ln(hi / lo) / 2.0 * depth
+        var last = 0.0
+        val out = FloatArray(n)
+        for (i in 0 until n) {
+            val x = src[i].toDouble()
+            val lfo = sin(2.0 * PI * (rateHz * i / SR + phase0))
+            val f = mid * exp(span * lfo)
+            val t = tan(PI * f / SR)
+            val a = (t - 1.0) / (t + 1.0)
+            var v = x + fb * last
+            for (s in 0 until stages) {
+                val y = a * v + x1[s] - a * y1[s]
+                x1[s] = v
+                y1[s] = y
+                v = y
+            }
+            last = v
+            out[i] = (x * (1.0 - 0.5 * m) + v * 0.5 * m).toFloat()
+        }
+        return out
+    }
+
     // =====================================================================
     // Menu definitions
     // =====================================================================
@@ -467,6 +615,43 @@ object MyEffects {
             FxParam("amt", "Amount", 0.0, 100.0, 25.0, "%")
         )) { p ->
             monoFx { exciter(it, p["f"]!!, p["amt"]!!) }
+        },
+        FxDef("autolevel", "Auto Leveler", listOf(
+            FxParam("target", "Target level (average)", -40.0, -6.0, -20.0, "dB"),
+            FxParam("boost", "Max boost", 0.0, 24.0, 12.0, "dB"),
+            FxParam("cut", "Max reduce", 0.0, 24.0, 8.0, "dB"),
+            FxParam("speed", "Speed", choices = listOf("Medium", "Slow", "Fast")),
+            FxParam("gate", "Do not boost below", -80.0, -20.0, -50.0, "dB")
+        )) { p ->
+            { l, r, _ -> autoLevel(l, r, p["target"]!!, p["boost"]!!, p["cut"]!!, p["speed"]!!.toInt(), p["gate"]!!) }
+        },
+        FxDef("stereowidth", "Stereo Width", listOf(
+            FxParam("width", "Width", 0.0, 200.0, 130.0, "%"),
+            FxParam("bass", "Keep bass centered below (0 = off)", 0.0, 400.0, 120.0, "Hz")
+        )) { p ->
+            { l, r, _ -> stereoWidth(l, r, p["width"]!!, p["bass"]!!) }
+        },
+        FxDef("chorus", "Chorus", listOf(
+            FxParam("rate", "Speed", 0.1, 5.0, 0.8, "Hz"),
+            FxParam("depth", "Depth", 0.0, 10.0, 3.0, "ms"),
+            FxParam("mix", "Mix", 0.0, 100.0, 40.0, "%")
+        )) { p ->
+            { l, r, _ ->
+                chorus(l, p["rate"]!!, p["depth"]!!, p["mix"]!!, 0.0) to
+                    r?.let { chorus(it, p["rate"]!!, p["depth"]!!, p["mix"]!!, 0.25) }
+            }
+        },
+        FxDef("phaser", "Phaser", listOf(
+            FxParam("rate", "Speed", 0.05, 5.0, 0.4, "Hz"),
+            FxParam("depth", "Depth", 0.0, 100.0, 70.0, "%"),
+            FxParam("stages", "Stages", def = 0.0, choices = listOf("4", "6", "8")),
+            FxParam("fb", "Feedback", 0.0, 90.0, 40.0, "%"),
+            FxParam("mix", "Mix", 0.0, 100.0, 100.0, "%")
+        )) { p ->
+            { l, r, _ ->
+                phaser(l, p["rate"]!!, p["depth"]!!, p["stages"]!!.toInt(), p["fb"]!!, p["mix"]!!, 0.0) to
+                    r?.let { phaser(it, p["rate"]!!, p["depth"]!!, p["stages"]!!.toInt(), p["fb"]!!, p["mix"]!!, 0.25) }
+            }
         },
         FxDef("deesser", "De-esser", listOf(
             FxParam("f", "Frequency", 2000.0, 12000.0, 6500.0, "Hz"),

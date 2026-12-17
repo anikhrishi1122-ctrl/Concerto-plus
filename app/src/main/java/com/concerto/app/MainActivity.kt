@@ -839,6 +839,7 @@ class MainActivity : Activity() {
                     item("Save as...", proj) { saveProject(true, null) }
                     sep()
                     item("Export audio...", proj) { exportWav() }
+                    item("Export M4A (small file)...", proj) { exportM4a() }
                     item("Export labels...", proj && allLabels().isNotEmpty()) { exportLabels() }
                     sep()
                     item("Close project", proj) { guardUnsaved { newProject(); showHome() } }
@@ -1003,6 +1004,7 @@ class MainActivity : Activity() {
                     grp("Voice tools", ok) {
                         fx("voicepreset", ok)
                         fx("lufsnorm", ok)
+                        fx("autolevel", ok)
                         fx("humremove", ok)
                         fx("breath", ok)
                         fx("deesser", ok)
@@ -1053,9 +1055,12 @@ class MainActivity : Activity() {
                         fx("vocoder", ok)
                         fx("tremolo", ok)
                         fx("tubesat", ok)
+                        fx("chorus", ok)
+                        fx("phaser", ok)
                     }
                     grp("Special", ok) {
                         fx("invert", ok)
+                        fx("stereowidth", ok)
                         item("Reverse", ok && FxDefs.enabled(this@MainActivity, "Reverse")) { applyEffect(3) }
                         fx("shorten", ok)
                     }
