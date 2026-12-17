@@ -61,14 +61,12 @@
 
         <!-- Built-in generators. They answer the same plugin contract as separate plugin apps, so Concerto starts
              them the same way, but they ship inside this app and are not exported. -->
-        <!-- Piano Roll is switched off for now. To bring it back, uncomment this entry and the line in PluginHost.kt.
         <activity
             android:name=".pianoroll.PluginActivity"
             android:label="Piano Roll"
             android:exported="false"
             android:theme="@style/Theme.PianoRoll.Floating"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
-        -->
         <activity
             android:name=".stepseq.PluginActivity"
             android:label="Step Sequencer"
